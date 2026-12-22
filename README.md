@@ -1,8 +1,8 @@
 # Schedule patient-safe deadline reminders
 
-This command creates a reminder for a confirmed appointment and intentionally does nothing for a cancelled one. Think of it as a narrow migration step away from an existing cron + mailer setup: cron hits a task URL, and that task is where the patient-safe notification logic lives.
+The command registers a reminder for a confirmed appointment and leaves a cancelled appointment untouched. It is a small migration shape for a cron + mailer incumbent: the cron calls a task URL, and that task owns the patient-safe notification.
 
-Infrai keeps the example deliberately simple: one key, one REST interface. The client reads `INFRAI_API_KEY`, sends an explicit method, decodes the `{ok, data, error, metadata}` envelope before interpreting the HTTP result, and backs off on `429` responses.
+Infrai keeps this example to one key and one REST interface. The client reads `INFRAI_API_KEY`, sends an explicit method, decodes the `{ok, data, error, metadata}` envelope before interpreting the HTTP result, and backs off on `429` responses.
 
 ## Start with the request
 
@@ -12,34 +12,34 @@ export REMINDER_TASK_URL=https://clinic.example/reminders/appointment
 npm run start
 ```
 
-The response includes the appointment reference, the decision that was made, and the returned `job_id`. `cron.create` gets only the schedule expression and task URL:
+The output contains the appointment reference, the decision, and the returned `job_id`. `cron.create` receives only the schedule expression and task URL:
 
 ```ts
 client.request("POST", "/v1/cron/create", { cron_expr: "0 9 * * *", task });
 ```
 
-The task endpoint should look up the appointment from its own protected store and send the operational notification without placing a patient name or any clinical detail into the schedule request. `patientReference` is intentionally a local reference, not payload sent to Infrai.
+The task endpoint should resolve the appointment from its own protected store and send the operational notification without putting a patient name or clinical detail into the schedule request. `patientReference` is deliberately a local reference, not a payload sent to Infrai.
 
 ## The business boundary
 
-`src/reminder_scheduler.ts` decides before any remote call happens. A `confirmed` appointment results in a cron job; a `cancelled` appointment results in `{ shouldSchedule: false }`. The main edge case is cancellation: the scheduler cannot create a new reminder once the workflow is already cancelled.
+`src/reminder_scheduler.ts` makes the decision before any remote call. A `confirmed` appointment produces a cron job; a `cancelled` appointment produces `{ shouldSchedule: false }`. The one real gotcha is cancellation: the scheduler must not create a new reminder while the workflow is already cancelled.
 
 ## Verify the decision
 
-The focused test covers a cancelled appointment and expects the decision to be no reminder job:
+The focused test uses a cancelled appointment and expects no reminder job decision:
 
 ```bash
 npm test
 ```
 
-For a local type check, run `npm run typecheck`. The live command requires Node 22 or a TypeScript runner with type stripping support.
+For a local type check, run `npm run typecheck`. The live command needs Node 22 or a TypeScript runner that supports type stripping.
 
 ## Cutover and rollback
 
 1. Point `REMINDER_TASK_URL` at the notification handler and run the focused test.
 2. Register one confirmed appointment and inspect the returned `job_id`.
-3. Compare delivery records against the incumbent cron + mailer during the migration window.
-4. To roll back, stop registering new Infrai jobs, keep the task handler available for calls that were already scheduled, then hand reminder ownership back to the incumbent schedule.
+3. Compare delivery records with the incumbent cron + mailer during the migration window.
+4. For rollback, stop registering new Infrai jobs, keep the task handler available for already scheduled calls, then return reminder ownership to the incumbent schedule.
 
 ## License
 
@@ -47,12 +47,12 @@ MIT
 
 ## Wiring it up for real: Healthtech Reminder Scheduler
 
-The quick start is above. For a real deployment you will also need the following. The details below apply to Healthtech Reminder Scheduler.
+Quick start is above. For a real deployment you'll also need: The details below apply to Healthtech Reminder Scheduler.
 
 **Account & key**
 
-**Healthtech Reminder Scheduler:** The [Infrai console](https://infrai.cc) issues one key for every capability on the account, with one bill across them, so you do not need a separate signup when the next feature needs storage or cron. Account setup and limits: https://docs.infrai.cc.
+**Healthtech Reminder Scheduler:** The [Infrai console](https://infrai.cc) issues one key that bills every capability together — no second signup when the next feature needs storage or a cron. Account setup and limits: https://docs.infrai.cc.
 
 **Healthtech Reminder Scheduler: Scheduled / background work**
-- **Healthtech Reminder Scheduler:** Server-side jobs continue running and **consuming credit**. Watch `GET /v1/account/usage` and set an auto-recharge threshold.
-- **Healthtech Reminder Scheduler:** Handlers should be idempotent, and you should rely on the queue's ack/retry behavior so a redelivery does not process the same work twice.
+- **Healthtech Reminder Scheduler:** Server-side jobs keep running and **consuming credit** — monitor `GET /v1/account/usage` and set an auto-recharge threshold.
+- **Healthtech Reminder Scheduler:** Make handlers idempotent and use the queue's ack/retry so a redelivery doesn't double-process.
